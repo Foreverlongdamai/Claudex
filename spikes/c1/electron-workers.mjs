@@ -1,7 +1,7 @@
 // 在 Electron 主进程里反复“自然退出 → 重启”，每一步打印活动资源（MessagePort 数代表 worker 数）
 import { _electron as electron } from 'playwright-core';
 import path from 'node:path';
-const root = 'D:/claude_code_lm';
+const root = path.resolve(import.meta.dirname, '../..');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const app = await electron.launch({ args: ['.'], cwd: root, env: { ...process.env, CLAUDEX_USER_DATA: path.join(root, 'tests/e2e/.tmp/userdata-probe') } });
 const win = await app.firstWindow();

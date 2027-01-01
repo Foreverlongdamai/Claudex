@@ -2,7 +2,7 @@
 // 用法：node crash.mjs <release: none|insocket|worker|both> <together 0|1> <dll 0|1>
 import { createRequire } from 'node:module';
 import path from 'node:path';
-const require = createRequire(path.join('D:/claude_code_lm', 'package.json'));
+const require = createRequire(path.join(path.resolve(import.meta.dirname, '../..'), 'package.json'));
 const pty = require('node-pty');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const [mode = 'both', together = '1', dll = '0'] = process.argv.slice(2);
@@ -11,7 +11,7 @@ const release = p => {
   if (mode === 'worker' || mode === 'both') try { p._agent._conoutSocketWorker.dispose(); } catch {}
 };
 const spawn = () => {
-  const p = pty.spawn('powershell.exe', ['-NoLogo'], { name: 'xterm-256color', cols: 80, rows: 24, cwd: 'D:/claude_code_lm', env: process.env, useConptyDll: dll === '1' });
+  const p = pty.spawn('powershell.exe', ['-NoLogo'], { name: 'xterm-256color', cols: 80, rows: 24, cwd: path.resolve(import.meta.dirname, '../..'), env: process.env, useConptyDll: dll === '1' });
   p.onData(() => {});
   p.onExit(() => release(p));
   return p;

@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "claude-audio-transcribe"
+version = "1.0.0"
+description = "录音 / 视频转文字（本机 faster-whisper），给 Claude Code 的 audio-transcribe skill 用"
+requires-python = ">=3.10"
+dependencies = ["faster-whisper>=1.2.0"]
+
+license = {text = "MIT"}
+
+[project.scripts]
+audio-transcribe = "transcribe:main"
+
+[tool.setuptools]
+py-modules = ["transcribe"]

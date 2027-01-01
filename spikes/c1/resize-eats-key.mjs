@@ -2,13 +2,13 @@
 // 用法：node resize-eats-key.mjs <gitbash|powershell> <resize 0|1> [次数]
 import { createRequire } from 'node:module';
 import path from 'node:path';
-const require = createRequire(path.join('D:/claude_code_lm', 'package.json'));
+const require = createRequire(path.join(path.resolve(import.meta.dirname, '../..'), 'package.json'));
 const pty = require('node-pty');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const [shell = 'gitbash', resize = '1', n = '10'] = process.argv.slice(2);
-const file = shell === 'gitbash' ? 'D:/git/Git/bin/bash.exe' : 'powershell.exe';
+const file = shell === 'gitbash' ? (process.env.CLAUDE_CODE_GIT_BASH_PATH || 'C:/Program Files/Git/bin/bash.exe') : 'powershell.exe';
 const args = shell === 'gitbash' ? ['--login', '-i'] : ['-NoLogo'];
-const p = pty.spawn(file, args, { name: 'xterm-256color', cols: 120, rows: 30, cwd: 'D:/claude_code_lm', env: { ...process.env, CHERE_INVOKING: '1' } });
+const p = pty.spawn(file, args, { name: 'xterm-256color', cols: 120, rows: 30, cwd: path.resolve(import.meta.dirname, '../..'), env: { ...process.env, CHERE_INVOKING: '1' } });
 let out = '';
 p.onData(d => { out += d; });
 await sleep(3000);

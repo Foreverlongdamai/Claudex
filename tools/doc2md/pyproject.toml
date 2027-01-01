@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "claude-doc2md"
+version = "1.0.0"
+description = "把办公文档（含 .doc .ppt 等老格式）转成 Markdown，给 Claude Code 读文件用"
+requires-python = ">=3.10"
+dependencies = ["markitdown[docx,pptx,xlsx,xls,pdf]>=0.1.6"]
+
+license = {text = "MIT"}
+
+[project.scripts]
+doc2md = "doc2md:main"
+
+[tool.setuptools]
+py-modules = ["doc2md"]

@@ -17,3 +17,5 @@
 | `summary.mjs` | 汇总 `results/` 下的结果 |
 
 运行：`npm install`，然后 `node <脚本>`。`pty/` 用 `./node_modules/electron/dist/electron.exe main.mjs` 运行。测试默认用 Haiku 5.5，`M0_MODEL` 环境变量可以换模型。运行时生成的 `sandbox/` 不进 git。
+
+非标准安装目录请设置环境变量 CLAUDE_CODE_GIT_BASH_PATH 和 M0_CLI，分别指向 Git Bash 与独立安装的 Claude Code 可执行文件。验证可能调用模型并产生费用，结果可能含本机配置，请勿提交。

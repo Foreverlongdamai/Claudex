@@ -1,13 +1,17 @@
 // 弹窗：切到完全访问的确认、项目 MCP 服务器批准、添加项目时的信任确认、设置。
 import { useEffect, useState, type ReactNode } from 'react';
-import { EFFORTS, type Effort, type ModeId, type ShellInfo, type ShellKind } from '@shared/types';
+import { EFFORTS, type Effort, type ModeId, type ShellInfo, type ShellKind, type ThemePref } from '@shared/types';
 import { MODES, MODE_ORDER } from '../modes';
 import { useStore } from '../store';
 import { Icon } from './Icon';
+import { EmployeeEditor } from './Team';
+import { AutomationForm } from './Automation';
+import { ManageDialog } from './Manage';
+import { SHORTCUTS } from '../shortcuts';
 
 const EFFORT_LABEL: Record<Effort, string> = { low: '低', medium: '中', high: '高', xhigh: '超高', max: '最大' };
 
-function Modal({ children, wide, onClose }: { children: ReactNode; wide?: boolean; onClose: () => void }) {
+export function Modal({ children, wide, onClose }: { children: ReactNode; wide?: boolean; onClose: () => void }) {
   return (
     <div className="overlay" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
       <div className={`modal${wide ? ' wide' : ''}`} role="dialog">{children}</div>
@@ -149,10 +153,115 @@ function SettingsDialog() {
           </select></div></div>
         <div className="row"><div className="lbl">同时运行的对话上限<small>每个约占 250 MB 内存</small></div><div className="val">
           <input type="number" min={1} max={16} value={prefs.maxLiveSessions} onChange={e => void setPrefs({ maxLiveSessions: Math.max(1, Math.min(16, Number(e.target.value) || 4)) })} style={{ width: 80 }} /></div></div>
+        <div className="row"><div className="lbl">关掉窗口时缩到托盘<small>在后台运行，自动化才能按时执行</small></div><div className="val">
+          <button className={`mini-sw${prefs.closeToTray ? ' on' : ''}`} data-testid="pref-tray" onClick={() => void setPrefs({ closeToTray: !prefs.closeToTray })} /></div></div>
         <div className="row"><div className="lbl">主题</div><div className="val">
-          <select value={prefs.theme} onChange={e => void setTheme(e.target.value as 'dark' | 'light')}><option value="dark">深色</option><option value="light">浅色</option></select></div></div>
+          <select value={prefs.theme} data-testid="pref-theme" onChange={e => void setTheme(e.target.value as ThemePref)}><option value="system">跟随系统</option><option value="dark">深色</option><option value="light">浅色</option></select></div></div>
+        <div className="row"><div className="lbl">Claude Code 的设置<small>settings.json：环境变量、权限规则、hooks、默认模型</small></div><div className="val">
+          <button className="btn sm" data-testid="open-claude-settings" onClick={() => useStore.setState({ dialog: { kind: 'manage', tab: 'settings' } })}>打开 Claude Code 设置…</button></div></div>
         <div className="row"><div className="lbl">API</div><div className="val">{env?.relayHost ? `走中转：${env.relayHost}（令牌在 Claude Code 的设置里，Claudex 不读取也不保存）` : '直连 Anthropic API'}</div></div>
+        <div className="row"><div className="lbl">快捷键</div><div className="val"><button className="btn sm" onClick={() => useStore.setState({ dialog: { kind: 'shortcuts' } })}>看全部快捷键（Ctrl+/）</button></div></div>
         <div className="row"><div className="lbl">版本</div><div className="val">Claudex {env?.appVersion}</div></div>
+      </div>
+    </Modal>
+  );
+}
+
+const pad = (n: number) => String(n).padStart(2, '0');
+
+/** 开 PR 时在默认分支上：先起一个新分支名 */
+function PrBranchDialog({ cwd, message }: { cwd: string; message: string }) {
+  const { closeDialog, commit } = useStore.getState();
+  const branch = useStore(s => s.git[cwd]?.branch ?? s.git[cwd]?.defaultBranch ?? 'main');
+  const [name, setName] = useState(() => {
+    const d = new Date();
+    return `claudex/${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`;
+  });
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const go = async () => {
+    setBusy(true);
+    const problem = await window.claudex.gitCheckBranch(cwd, name.trim()).catch(e => String(e));
+    if (problem) { setErr(problem); setBusy(false); return; }
+    closeDialog();
+    await commit(cwd, { message, kind: 'pr', newBranch: name.trim() });
+  };
+  return (
+    <Modal onClose={closeDialog}>
+      <h2><Icon name="branch" />开 PR 要先切到新分支</h2>
+      <p>现在在默认分支 <code>{branch}</code> 上。Claudex 会切到下面这个新分支，把改动提交到新分支并推送，再开一个合并到 <code>{branch}</code> 的 PR。</p>
+      <div className="inline pr-branch">
+        <input autoFocus value={name} data-testid="pr-branch-input" onChange={e => { setName(e.target.value); setErr(null); }}
+          onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && !busy) void go(); }} />
+      </div>
+      {err && <p className="field-err">{err}</p>}
+      <div className="mfoot">
+        <span className="note">PR 的标题和说明用提交说明（gh pr create --fill）</span>
+        <button className="btn" onClick={closeDialog}>取消</button>
+        <button className="btn primary" data-testid="pr-branch-confirm" disabled={busy || !name.trim()} onClick={() => void go()}>切到新分支并开 PR</button>
+      </div>
+    </Modal>
+  );
+}
+
+function RenameDialog({ convId, title }: { convId: string; title: string }) {
+  const { closeDialog, renameConversation } = useStore.getState();
+  const [name, setName] = useState(title);
+  const [err, setErr] = useState<string | null>(null);
+  const go = async () => { const e = await renameConversation(convId, name); if (e) setErr(e); };
+  return (
+    <Modal onClose={closeDialog}>
+      <h2><Icon name="pen" />改名</h2>
+      <div className="inline pr-branch">
+        <input autoFocus value={name} data-testid="rename-input" onChange={e => { setName(e.target.value); setErr(null); }} onFocus={e => e.currentTarget.select()}
+          onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) void go(); }} />
+      </div>
+      {err && <p className="field-err">{err}</p>}
+      <div className="mfoot">
+        <span className="note">同时写进 Claude Code 的会话，命令行 /resume 里也显示这个名字</span>
+        <button className="btn" onClick={closeDialog}>取消</button>
+        <button className="btn primary" data-testid="rename-save" disabled={!name.trim()} onClick={() => void go()}>保存</button>
+      </div>
+    </Modal>
+  );
+}
+
+function ShortcutsDialog() {
+  const { closeDialog } = useStore.getState();
+  return (
+    <Modal onClose={closeDialog}>
+      <div className="mhead"><h2><Icon name="info" />快捷键</h2><span className="sp" /><button className="ibtn" onClick={closeDialog}><Icon name="x" /></button></div>
+      <div className="shortcuts" data-testid="shortcuts-dialog">
+        {SHORTCUTS.map(g => (
+          <div key={g.group}>
+            <div className="sec">{g.group}</div>
+            {g.list.map(k => <div className="sc-row" key={k.keys}><span className="sc-keys">{k.keys.split(' / ').map((x, i) => <span key={x}>{i > 0 && ' / '}{x.split('+').map((p, j) => <kbd key={j}>{p}</kbd>)}</span>)}</span><span>{k.what}</span></div>)}
+          </div>
+        ))}
+      </div>
+    </Modal>
+  );
+}
+
+/** 接手到本地的确认（C3） */
+function HandoffDialog({ convId }: { convId: string }) {
+  const { closeDialog, handoff } = useStore.getState();
+  const meta = useStore(s => s.convs[convId]?.meta);
+  const project = useStore(s => s.app?.projects.find(p => p.path === meta?.projectPath));
+  const wt = meta?.worktree;
+  if (!wt) return null;
+  return (
+    <Modal onClose={closeDialog}>
+      <h2><Icon name="download" />接手到本地？</h2>
+      <p>把 worktree <code>{wt.branch}</code> 里的全部改动（提交了的、没提交的、新文件）搬到本地项目文件夹「{project?.name}」，变成<b>未提交的改动</b>，你再在改动面板里审查、提交。</p>
+      <ul className="plain-list">
+        <li>本地已有的改动不受影响；同一处两边都改过时会写上冲突标记，让你来解决</li>
+        <li>然后删掉这个 worktree 的文件夹；分支 <code>{wt.branch}</code> 保留，里面存着接手时的全部改动</li>
+        <li>这个对话之后在本地项目文件夹里继续，聊天记录都在</li>
+      </ul>
+      <div className="mfoot">
+        <button className="btn" onClick={closeDialog}>取消</button>
+        <button className="btn primary" data-testid="handoff-confirm" onClick={() => void handoff(convId)}>接手到本地</button>
       </div>
     </Modal>
   );
@@ -166,5 +275,12 @@ export function Dialogs() {
     case 'mcp': return <McpDialog projectPath={d.projectPath} servers={d.servers} />;
     case 'trust': return <TrustDialog />;
     case 'settings': return <SettingsDialog />;
+    case 'pr-branch': return <PrBranchDialog cwd={d.cwd} message={d.message} />;
+    case 'handoff': return <HandoffDialog convId={d.convId} />;
+    case 'employee': return <Modal wide onClose={useStore.getState().closeDialog}><EmployeeEditor projectPath={d.projectPath} profile={d.profile} /></Modal>;
+    case 'automation': return <AutomationForm automation={d.automation} />;
+    case 'rename': return <RenameDialog convId={d.convId} title={d.title} />;
+    case 'manage': return <ManageDialog tab={d.tab} />;
+    case 'shortcuts': return <ShortcutsDialog />;
   }
 }

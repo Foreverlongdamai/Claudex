@@ -8,11 +8,11 @@ import { fileURLToPath } from 'node:url';
 export const ROOT = path.dirname(fileURLToPath(import.meta.url));
 export const SANDBOX = path.join(ROOT, 'sandbox');
 export const RESULTS = path.join(ROOT, 'results');
-export const INSTALLED_CLI = 'D:\\tools\\claude-code\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe';
+export const INSTALLED_CLI = process.env.M0_CLI || 'claude.exe';
 // 测试默认用最便宜的模型；中转不支持时用环境变量 M0_MODEL 换掉
 export const TEST_MODEL = process.env.M0_MODEL || 'claude-haiku-5-5';
 // SDK 调起的 Claude Code 自己找不到 Git Bash（01b 验证过），要显式告诉它，否则只有 PowerShell 工具
-export const GIT_BASH = 'D:\\git\\Git\\bin\\bash.exe';
+export const GIT_BASH = (process.env.CLAUDE_CODE_GIT_BASH_PATH || 'C:/Program Files/Git/bin/bash.exe');
 // 不需要续接的测试不写会话记录，免得测试会话混进用户的对话历史
 export const BASE = {
   model: TEST_MODEL, maxBudgetUsd: 0.5, persistSession: false,

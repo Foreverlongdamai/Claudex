@@ -23,11 +23,17 @@ export interface DiffLine {
 
 const s = (v: unknown) => (typeof v === 'string' ? v : v == null ? '' : JSON.stringify(v));
 
+/** 对话的工作目录；接手到本地的 worktree 对话还要算上原来的 worktree 目录（历史记录里是那里的路径） */
+export type PathBase = string | string[];
+
 /** 项目内的文件显示相对路径 */
-export function relPath(file: string, projectPath: string): string {
+export function relPath(file: string, base: PathBase): string {
   const f = file.replace(/\\/g, '/');
-  const p = projectPath.replace(/\\/g, '/').replace(/\/$/, '');
-  return f.toLowerCase().startsWith(p.toLowerCase() + '/') ? f.slice(p.length + 1) : f;
+  for (const b of Array.isArray(base) ? base : [base]) {
+    const p = b.replace(/\\/g, '/').replace(/\/$/, '');
+    if (f.toLowerCase().startsWith(p.toLowerCase() + '/')) return f.slice(p.length + 1);
+  }
+  return f;
 }
 
 const firstLine = (text: string, max = 120) => {
@@ -73,7 +79,7 @@ export function diffStat(lines: DiffLine[]): { add: number; del: number } {
   return { add: lines.filter(l => l.type === '+').length, del: lines.filter(l => l.type === '-').length };
 }
 
-export function describeTool(item: ToolItem, projectPath: string): ToolView {
+export function describeTool(item: ToolItem, projectPath: PathBase): ToolView {
   const input = item.input;
   const file = s(input.file_path || input.notebook_path || input.path);
   switch (item.name) {
@@ -117,6 +123,33 @@ export function describeTool(item: ToolItem, projectPath: string): ToolView {
     case 'TaskCreate':
     case 'TaskUpdate':
       return { icon: 'listcheck', verb: '已更新计划', running: '正在更新计划', body: 'none' };
+    // Claudex 自己的工具：团队、项目环境
+    case 'mcp__claudex__list_employees':
+      return { icon: 'users', verb: '查看了团队', running: '正在查看团队', body: 'output' };
+    case 'mcp__claudex__get_employee':
+      return { icon: 'users', verb: '查看了档案', running: '正在查看档案', target: s(input.employee), body: 'output' };
+    case 'mcp__claudex__hire_employee':
+      return { icon: 'users', verb: '招聘', running: '正在招聘', target: s(input.displayName), body: 'output' };
+    case 'mcp__claudex__update_employee':
+      return { icon: 'users', verb: '修改了档案', running: '正在修改档案', target: s(input.employee), body: 'output' };
+    case 'mcp__claudex__list_tasks':
+      return { icon: 'listcheck', verb: '查看了任务', running: '正在查看任务', body: 'output' };
+    case 'mcp__claudex__get_task':
+      return { icon: 'listcheck', verb: '查看了任务', running: '正在查看任务', target: `#${s(input.task).replace(/^#/, '')}`, body: 'output' };
+    case 'mcp__claudex__list_skills':
+      return { icon: 'spark', verb: '查看了 Skills', running: '正在查看 Skills', target: s(input.filter) || undefined, body: 'output' };
+    case 'mcp__claudex__list_colleagues':
+      return { icon: 'users', verb: '查看了同事', running: '正在查看同事', body: 'output' };
+    case 'mcp__claudex__handoff_task':
+      return { icon: 'users', verb: '转交给', running: '正在转交给', target: s(input.colleague), body: 'output' };
+    case 'mcp__claudex__ask_colleague':
+      return { icon: 'users', verb: '请同事帮忙', running: '正在请同事帮忙', target: `${s(input.colleague)}：${s(input.title)}`, body: 'output' };
+    case 'mcp__claudex__update_my_skills':
+      return { icon: 'spark', verb: '调整了能用的 Skills', running: '正在调整能用的 Skills', target: Array.isArray(input.skills) && input.skills.length ? (input.skills as string[]).join('、') : '全部', body: 'output' };
+    case 'mcp__claudex__propose_skill_plan':
+      return { icon: 'listcheck', verb: '交了推荐清单', running: '正在等你勾选推荐清单', target: `装 ${Array.isArray(input.install) ? input.install.length : 0} 项、关闭 ${Array.isArray(input.close) ? input.close.length : 0} 个`, body: 'output' };
+    case 'mcp__claudex__set_project_env':
+      return { icon: 'pkg', verb: '登记了项目环境', running: '正在登记项目环境', target: s(input.env), body: 'output' };
     default: {
       if (item.name.startsWith('mcp__')) {
         const [, server, ...tool] = item.name.split('__');

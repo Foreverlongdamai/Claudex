@@ -2,7 +2,7 @@
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
-const require = createRequire(path.join('D:/claude_code_lm', 'package.json'));
+const require = createRequire(path.join(path.resolve(import.meta.dirname, '../..'), 'package.json'));
 const pty = require('node-pty');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const conhosts = () => {

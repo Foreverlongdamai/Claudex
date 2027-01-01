@@ -5,11 +5,15 @@
 //   - 设 CLAUDE_CODE_GIT_BASH_PATH（由 sessionEnv 负责）
 //   - 没批准的项目 MCP 服务器用 disabledMcpjsonServers 拦住
 //   - 保底黑名单用 PreToolUse hook，完全访问下也生效
-import { randomUUID } from 'node:crypto';
+import { sdkExecutable } from '../environment';
+import { randomUUID, type UUID } from 'node:crypto';
+import path from 'node:path';
 import {
   query,
+  type AgentDefinition,
   type CanUseTool,
   type HookCallback,
+  type McpServerConfig,
   type PermissionResult,
   type PermissionUpdate,
   type Query,
@@ -17,14 +21,24 @@ import {
   type SDKUserMessage
 } from '@anthropic-ai/claude-agent-sdk';
 import type {
-  BlacklistRule, ConvEvent, ConvStatus, ConversationMeta, Effort, ImageAttachment, ModeId,
+  BlacklistRule, ConvEvent, ConvStatus, ConversationMeta, Effort, FileAttachment, ImageAttachment, ModeId,
   PermissionDecision, PermissionRequest, SdkMessageLike, UsageInfo
 } from '../../shared/types';
+import { baseName, withAttachments } from '../../shared/attachments';
+import { convCwd } from '../../shared/conv';
 import { matchBlacklist } from '../guard/blacklist';
+import { isSafeReadCommand } from '../guard/readCommands';
 import { SDK_MODE, skillsModeDecision, wrapForMode } from '../guard/modes';
 
 export interface SessionDeps {
-  env: () => Record<string, string | undefined>;
+  /** 给 Claude Code 子进程的环境变量（带上项目指定的 conda 环境） */
+  env: (meta?: ConversationMeta) => Record<string, string | undefined>;
+  /** 加在 Claude Code 默认系统提示后面的内容（项目环境的说明） */
+  systemAppend: (meta: ConversationMeta) => string | null;
+  /** Claudex 自己提供给 Claude 的工具（set_project_env、团队工具等） */
+  extraMcp: (meta: ConversationMeta) => Record<string, McpServerConfig> | null;
+  /** 员工的对话：以这个员工的身份运行（agent + agents 选项） */
+  agentOptions: (meta: ConversationMeta) => { agent: string; agents: Record<string, AgentDefinition>; skills?: string[] } | null;
   blacklist: () => BlacklistRule[];
   disabledMcp: (projectPath: string) => string[];
   emit: (ev: ConvEvent) => void;
@@ -81,6 +95,8 @@ function describeSuggestions(suggestions?: PermissionUpdate[]): string | undefin
   return parts.join('，') || undefined;
 }
 
+const normFile = (p: string) => path.resolve(p).toLowerCase();
+
 function makeTitle(text: string): string {
   const line = text.split(/\r?\n/).map(s => s.trim()).find(Boolean) ?? '新对话';
   return line.length > 30 ? line.slice(0, 30) + '…' : line;
@@ -126,17 +142,27 @@ export class ConvSession {
     const input = new InputQueue();
     this.input = input;
     this.setStatus('starting');
+    this.stale = false;
+    const append = this.deps.systemAppend(meta);
+    const mcp = this.deps.extraMcp(meta);
+    const agent = this.deps.agentOptions(meta);
     const q = query({
       prompt: input,
       options: {
-        cwd: meta.projectPath,
+        ...sdkExecutable(), // 打包后从安装目录启动 Claude Code
+        ...(agent ?? {}), // 员工的对话：整个会话以这个员工的身份运行（他的角色提示词、工具、记忆）
+        cwd: convCwd(meta), // 在 worktree 里的对话就在 worktree 里干活（C3）
+        // 用 Claude Code 自己的默认系统提示（SDK 不传时是空的，见 spikes/c3/README.md），后面加上项目环境的说明；
+        // snapshot: false：每次请求重新生成，项目环境改了，续接的旧对话也能看到
+        systemPrompt: { type: 'preset', preset: 'claude_code', ...(append ? { append } : {}), snapshot: false },
+        ...(mcp ? { mcpServers: mcp } : {}),
         model: meta.model,
         effort: meta.effort,
         permissionMode: SDK_MODE[meta.mode],
         allowDangerouslySkipPermissions: true,
         ...(meta.sessionId ? { resume: meta.sessionId } : {}),
         includePartialMessages: true,
-        env: this.deps.env(),
+        env: this.deps.env(meta),
         canUseTool: this.canUseTool,
         hooks: { PreToolUse: [{ matcher: 'Bash|PowerShell', hooks: [this.guardHook] }] },
         settings: { disabledMcpjsonServers: this.deps.disabledMcp(meta.projectPath) },
@@ -171,7 +197,9 @@ export class ConvSession {
         this.meta.sessionId = msg.session_id;
         this.persist();
       }
-      if (this.status === 'starting') this.setStatus('running');
+      // Claude Code 每一轮开始都发 init。正在做的一轮结束后，正忙时发进来、没并进那一轮的消息会紧接着单独开一轮（不经过 send），
+      // 这一轮也要算“在忙”：不然界面没有停止按钮、看板停不下它，进程还可能被当成闲置回收掉（2026-11-19）
+      if (this.status === 'starting' || this.status === 'idle') this.setStatus('running');
     }
     this.deps.emit({ kind: 'sdk', convId: this.meta.id, msg: msg as unknown as SdkMessageLike });
     if (msg.type === 'result') {
@@ -193,29 +221,59 @@ export class ConvSession {
     }
   }
 
-  async send(text: string, images: ImageAttachment[] = []): Promise<void> {
+  /** 项目环境改了：下次发消息时重启进程（新的 PATH 和系统提示要重启才生效） */
+  private stale = false;
+  markStale(): void {
+    this.stale = true;
+  }
+
+  /**
+   * 发一条消息。uuid 是这条消息的编号（不给就新生成一个）：Claude Code 一轮结束时在 result 的 user_message_uuids 里
+   * 带回这一轮处理过的消息编号——包括正忙时发进来、被并进这一轮的（团队按它给任务记账，见 team.ts）。
+   */
+  async send(text: string, images: ImageAttachment[] = [], files: FileAttachment[] = [], uuid?: string): Promise<void> {
+    if (this.q && this.stale && !this.busy) this.close(); // 会话 ID 不变，下面马上续接
     if (!this.q) this.start();
-    const body = wrapForMode(this.meta.mode, text);
+    for (const f of files) this.attached.add(normFile(f.path));
+    const body = wrapForMode(this.meta.mode, withAttachments(text, files));
     const content = images.length
       ? [
           ...images.map(img => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: img.mediaType as 'image/png', data: img.data } })),
           { type: 'text' as const, text: body }
         ]
       : body;
-    if (this.meta.title === '新对话') this.meta.title = makeTitle(text);
+    if (this.meta.title === '新对话') this.meta.title = makeTitle(text.trim() || files.map(f => baseName(f.path)).join('、'));
     this.meta.updatedAt = Date.now();
     this.persist();
-    this.input!.push({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null });
+    this.input!.push({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null, uuid: (uuid ?? randomUUID()) as UUID });
     this.lastActive = Date.now();
     if (this.status !== 'starting') this.setStatus('running');
   }
 
-  async interrupt(): Promise<void> {
-    if (!this.q) return;
+  /** 停止正在做的这一轮。返回停止后还会接着做的排队消息的编号（Claude Code 的 interrupt_receipt_v1；不支持时是 undefined） */
+  async interrupt(): Promise<string[] | undefined> {
+    if (!this.q) return undefined;
     try {
-      await this.q.interrupt();
+      return (await this.q.interrupt())?.still_queued;
     } catch (e) {
       this.deps.log(`[${this.meta.id.slice(0, 8)}] 停止失败：${e instanceof Error ? e.message : e}`);
+      return undefined;
+    }
+  }
+
+  /**
+   * 撤回还在 Claude Code 队列里、没被接走的消息（正忙时发进来、还没并进这一轮的）。撤回了返回 true；
+   * 已经并进这一轮、或者不支持，返回 false。SDK 0.3.321 运行时有 cancelAsyncMessage，但类型声明里没写，按有没有这个方法判断
+   * （实测见 spikes/team/fold-mid-turn.mjs 的 cancel-queued、cancel-folded）。
+   */
+  async cancelQueued(uuid: string): Promise<boolean> {
+    const q = this.q as (Query & { cancelAsyncMessage?: (messageUuid: string) => Promise<boolean> }) | null;
+    if (typeof q?.cancelAsyncMessage !== 'function') return false;
+    try {
+      return (await q.cancelAsyncMessage(uuid)) === true;
+    } catch (e) {
+      this.deps.log(`[${this.meta.id.slice(0, 8)}] 撤回排队的消息失败：${e instanceof Error ? e.message : e}`);
+      return false;
     }
   }
 
@@ -237,10 +295,26 @@ export class ConvSession {
 
   // ---------------- 审批 ----------------
 
+  /** 用户拖进来的附件（规范化后的完整路径）。Claude 读这些文件（或附加的文件夹里的文件）时不用再问 */
+  private attached = new Set<string>();
+
+  private isAttached(file: unknown): boolean {
+    if (typeof file !== 'string' || !file) return false;
+    const p = normFile(file);
+    for (const a of this.attached) if (p === a || p.startsWith(a + path.sep)) return true;
+    return false;
+  }
+
   private canUseTool: CanUseTool = async (toolName, input, opts) => {
+    // Claudex 自己提供的工具直接放行；要用户确认的（招人、改档案、改自己的 Skills）在工具里面弹卡片（见 confirm）
+    if (toolName.startsWith('mcp__claudex__')) return { behavior: 'allow', updatedInput: input };
+    // 读用户自己拖进来的附件：用户的意思就是让 Claude 读，直接放行（项目目录外的文件 Claude Code 默认会问）
+    if (toolName === 'Read' && this.isAttached((input as { file_path?: unknown }).file_path)) return { behavior: 'allow', updatedInput: input };
+    // 读附件的命令（只有 cd、echo、doc2md、audio-transcribe 连起来的）也直接放行，不弹审批
+    if ((toolName === 'Bash' || toolName === 'PowerShell') && isSafeReadCommand(String((input as { command?: unknown }).command ?? ''))) return { behavior: 'allow', updatedInput: input };
     // Skills 配置模式：按规则自动放行或拒绝；提问和计划仍然要用户回答
     if (this.meta.mode === 'skills' && toolName !== 'AskUserQuestion' && toolName !== 'ExitPlanMode') {
-      const d = skillsModeDecision(toolName, input, this.meta.projectPath);
+      const d = skillsModeDecision(toolName, input, convCwd(this.meta));
       if (d.behavior === 'allow') return { behavior: 'allow', updatedInput: input };
       if (d.behavior === 'deny') return { behavior: 'deny', message: d.message };
     }
@@ -267,6 +341,19 @@ export class ConvSession {
       this.deps.emit({ kind: 'permission', convId: this.meta.id, request });
     });
   };
+
+  /**
+   * Claudex 自己的工具里要用户确认的事（负责人招人、改档案）：弹卡片，等用户回答。
+   * 不走 canUseTool，因为完全访问模式下 SDK 根本不调它（实测切到完全访问后不弹卡片就改了）。
+   */
+  confirm(toolName: string, input: Record<string, unknown>): Promise<PermissionResult> {
+    const requestId = randomUUID();
+    const request: PermissionRequest = { requestId, toolName, input, canAlways: false };
+    return new Promise<PermissionResult>(resolve => {
+      this.pending.set(requestId, { request, input, resolve });
+      this.deps.emit({ kind: 'permission', convId: this.meta.id, request });
+    });
+  }
 
   async respond(decision: PermissionDecision): Promise<void> {
     const p = this.pending.get(decision.requestId);

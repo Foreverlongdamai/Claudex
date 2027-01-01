@@ -4,7 +4,7 @@ import { once, reporter, freshDir, BASE, INSTALLED_CLI } from './lib.mjs';
 
 const r = reporter('01b-shell-tools');
 const dir = freshDir('shell-tools');
-const GIT_BASH = 'D:\\git\\Git\\bin\\bash.exe';
+const GIT_BASH = (process.env.CLAUDE_CODE_GIT_BASH_PATH || 'C:/Program Files/Git/bin/bash.exe');
 
 async function shellTools(label, extra) {
   const x = await once('Reply with exactly: ok', { ...BASE, cwd: dir, permissionMode: 'default', maxTurns: 1, ...extra });

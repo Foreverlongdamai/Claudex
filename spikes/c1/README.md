@@ -2,7 +2,7 @@
 
 做 C1 时遇到的 node-pty / ConPTY / Git Bash 问题，每个结论都有一个能重跑的脚本。结论汇总在 PROJECT_STATUS.md 第 5 节「C1 进度」。
 
-运行：`node spikes/c1/<脚本> [参数]`（在仓库根目录）。脚本里 Git Bash 的路径写死成 `D:/git/Git/bin/bash.exe`，换机器要改。
+运行：`node spikes/c1/<脚本> [参数]`（在仓库根目录）。如果 Git for Windows 未安装在默认位置，请先设置环境变量 CLAUDE_CODE_GIT_BASH_PATH 指向 Git Bash 的 bash.exe。
 除了 `electron-workers.mjs`（启动真正的 App），其他都直接用 node-pty，不启动 App。
 
 | 脚本 | 验证什么 | 结论 |

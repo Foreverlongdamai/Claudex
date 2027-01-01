@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
-const GIT_BASH = 'D:\\git\\Git\\bin\\bash.exe';
+const GIT_BASH = (process.env.CLAUDE_CODE_GIT_BASH_PATH || 'C:/Program Files/Git/bin/bash.exe');
 const checks = [];
 const notes = {};
 const check = (label, ok, detail) => { checks.push({ label, ok: !!ok, detail }); console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}${detail !== undefined ? '  (' + JSON.stringify(detail).slice(0, 200) + ')' : ''}`); };

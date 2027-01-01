@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { EFFORTS, type AppState, type ConversationMeta, type Effort, type Prefs, type Project } from '../shared/types';
+import { EFFORTS, type AppState, type CondaEnv, type ConversationMeta, type Effort, type Prefs, type Project, type WorktreeInfo } from '../shared/types';
 import { DEFAULT_BLACKLIST } from './guard/blacklist';
 
 const MODEL_IDS: Record<string, string> = { opus: 'claude-opus-5-5', sonnet: 'claude-sonnet-5-5', haiku: 'claude-haiku-5-5' };
@@ -32,10 +32,12 @@ function defaultPrefs(): Prefs {
     defaultEffort: effort,
     gitBashPath: null,
     maxLiveSessions: 4,
-    theme: s.theme === 'light' ? 'light' : 'dark',
+    theme: s.theme === 'light' ? 'light' : s.theme === 'dark' ? 'dark' : 'system',
     skipBypassConfirm: false,
     blacklist: DEFAULT_BLACKLIST,
-    terminalShell: 'powershell'
+    terminalShell: 'powershell',
+    reviewWidth: 460,
+    closeToTray: true
   };
 }
 
@@ -84,18 +86,32 @@ export class Store {
     return project;
   }
 
+  project(projectPath: string): Project | undefined {
+    return this.state.projects.find(p => samePath(p.path, projectPath));
+  }
+
+  setProjectEnv(projectPath: string, env: CondaEnv | null): void {
+    this.state.projects = this.state.projects.map(p => {
+      if (!samePath(p.path, projectPath)) return p;
+      const { condaEnv: _old, ...rest } = p;
+      return env ? { ...rest, condaEnv: env } : rest;
+    });
+    this.save();
+  }
+
   removeProject(projectPath: string): void {
     this.state.projects = this.state.projects.filter(p => !samePath(p.path, projectPath));
     this.state.conversations = this.state.conversations.filter(c => !samePath(c.projectPath, projectPath));
     this.save();
   }
 
-  newConversation(projectPath: string): ConversationMeta {
+  newConversation(projectPath: string, worktree?: WorktreeInfo): ConversationMeta {
     const { defaultMode, defaultModel, defaultEffort } = this.state.prefs;
     const now = Date.now();
     const meta: ConversationMeta = {
       id: randomUUID(), projectPath, title: '新对话', createdAt: now, updatedAt: now,
-      mode: defaultMode, model: defaultModel, effort: defaultEffort
+      mode: defaultMode, model: defaultModel, effort: defaultEffort,
+      ...(worktree ? { worktree } : {})
     };
     this.state.conversations.push(meta);
     this.save();

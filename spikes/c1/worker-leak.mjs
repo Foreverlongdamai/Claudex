@@ -3,10 +3,10 @@
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
-const require = createRequire(path.join('D:/claude_code_lm', 'package.json'));
+const require = createRequire(path.join(path.resolve(import.meta.dirname, '../..'), 'package.json'));
 const pty = require('node-pty');
 const how = process.argv[2] || 'natural-exit';
-const p = pty.spawn('powershell.exe', ['-NoLogo'], { name: 'xterm-256color', cols: 120, rows: 30, cwd: 'D:/claude_code_lm', env: process.env, useConptyDll: true });
+const p = pty.spawn('powershell.exe', ['-NoLogo'], { name: 'xterm-256color', cols: 120, rows: 30, cwd: path.resolve(import.meta.dirname, '../..'), env: process.env, useConptyDll: true });
 p.onData(() => {});
 const t0 = Date.now();
 p.onExit(e => console.log(`exit event after ${Date.now() - t0}ms code=${e.exitCode}`));

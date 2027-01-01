@@ -517,7 +517,7 @@ pre.editor{margin:0;flex:1;overflow:auto;padding:14px 18px;font:13px/1.7 var(--m
         <div class="sess"><span class="t">实验结果分析</span><span class="when">上周</span></div>
       </div>
       <div class="proj">
-        <div class="proj-head"><svg class="ic sm"><use href="#i-folder"/></svg>claude_code_lm</div>
+        <div class="proj-head"><svg class="ic sm"><use href="#i-folder"/></svg>Claudex</div>
         <div class="sess"><span class="t">桌面 App 方案讨论</span><span class="when">今天</span></div>
       </div>
     </div>
@@ -921,7 +921,7 @@ ndpvt-web/latex-document-skill             197 个文件 · 35 个脚本 · 无�
     <h2><svg class="ic"><use href="#i-clock"/></svg>新建自动化</h2>
     <div class="form">
       <label>名称<input id="autoName" placeholder="比如：每日实验汇总"></label>
-      <label>项目<select id="autoProj"><option>proj</option><option>web-app</option><option>claude_code_lm</option></select></label>
+      <label>项目<select id="autoProj"><option>proj</option><option>web-app</option><option>Claudex</option></select></label>
       <label class="full">要 Claude 做什么<textarea id="autoPrompt" rows="3" placeholder="比如：汇总 runs/ 里昨晚跑完的实验，和基线对比，画一张曲线图，写一份简短的日报"></textarea></label>
       <label>什么时候跑<select id="autoWhen"><option>每天</option><option>每个工作日</option><option>每周一</option><option>每小时</option></select></label>
       <label>时间<input id="autoTime" value="08:00"></label>
@@ -1140,7 +1140,7 @@ ndpvt-web/latex-document-skill             197 个文件 · 35 个脚本 · 无�
     [' ', 43, 45, '  display: flex;'],
     [' ', 44, 46, '}']
   ];
-  const PROJ_PATH = { 'web-app': 'D:\\demo\\web-app', proj: 'D:\\research\\proj', claude_code_lm: 'D:\\claude_code_lm' };
+  const PROJ_PATH = { 'web-app': 'D:\\demo\\web-app', proj: 'D:\\demo\\proj', Claudex: 'D:\\Claudex' };
   const THREADS = {
     web: { title: '给 formatDate 加时区参数', project: 'web-app', mode: 'default', place: 'local', branch: 'main', files: [{ name: 'src/utils.ts', add: 5, del: 2, diff: 'web-utils' }] },
     env: { title: '为项目挑选 Skills 和工具', project: 'proj', mode: 'envsetup', place: 'local', branch: 'main', files: [] },

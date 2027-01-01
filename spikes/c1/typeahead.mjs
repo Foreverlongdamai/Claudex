@@ -2,12 +2,12 @@
 // 用法：node typeahead.mjs <dll 0|1> [次数]
 import { createRequire } from 'node:module';
 import path from 'node:path';
-const require = createRequire(path.join('D:/claude_code_lm', 'package.json'));
+const require = createRequire(path.join(path.resolve(import.meta.dirname, '../..'), 'package.json'));
 const pty = require('node-pty');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const useConptyDll = process.argv[2] === '1';
 const rounds = Number(process.argv[3] || 10);
-const p = pty.spawn('D:/git/Git/bin/bash.exe', ['--login', '-i'], { name: 'xterm-256color', cols: 200, rows: 30, cwd: 'D:/claude_code_lm', env: { ...process.env, CHERE_INVOKING: '1' }, useConptyDll });
+const p = pty.spawn((process.env.CLAUDE_CODE_GIT_BASH_PATH || 'C:/Program Files/Git/bin/bash.exe'), ['--login', '-i'], { name: 'xterm-256color', cols: 200, rows: 30, cwd: path.resolve(import.meta.dirname, '../..'), env: { ...process.env, CHERE_INVOKING: '1' }, useConptyDll });
 let out = '';
 p.onData(d => {
   out += d;

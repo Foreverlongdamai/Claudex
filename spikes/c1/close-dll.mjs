@@ -3,15 +3,15 @@
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
-const require = createRequire(path.join('D:/claude_code_lm', 'package.json'));
+const require = createRequire(path.join(path.resolve(import.meta.dirname, '../..'), 'package.json'));
 const pty = require('node-pty');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const [shell = 'gitbash', variant = 'natural-exit', dllArg = '1'] = process.argv.slice(2);
 const useConptyDll = dllArg === '1';
 const hosts = () => JSON.parse(execFileSync('powershell.exe', ['-NoProfile', '-Command', `ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process -Filter "ParentProcessId=${process.pid}" | Select-Object ProcessId,Name)`], { encoding: 'utf8' }) || '[]').filter(p => /conhost|OpenConsole/i.test(p.Name)).length;
-const file = shell === 'gitbash' ? 'D:/git/Git/bin/bash.exe' : 'powershell.exe';
+const file = shell === 'gitbash' ? (process.env.CLAUDE_CODE_GIT_BASH_PATH || 'C:/Program Files/Git/bin/bash.exe') : 'powershell.exe';
 const args = shell === 'gitbash' ? ['--login', '-i'] : ['-NoLogo'];
-const p = pty.spawn(file, args, { name: 'xterm-256color', cols: 120, rows: 30, cwd: 'D:/claude_code_lm', env: { ...process.env, CHERE_INVOKING: '1' }, useConptyDll });
+const p = pty.spawn(file, args, { name: 'xterm-256color', cols: 120, rows: 30, cwd: path.resolve(import.meta.dirname, '../..'), env: { ...process.env, CHERE_INVOKING: '1' }, useConptyDll });
 let out = '';
 p.onData(d => { out += d; });
 let exited = false;

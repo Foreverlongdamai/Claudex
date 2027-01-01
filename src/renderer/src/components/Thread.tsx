@@ -1,9 +1,14 @@
 // 对话区：用户消息、Claude 的回复、思考、活动记录（工具调用）、审批卡片、提示。
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { ModeId, PermissionRequest } from '@shared/types';
+import { convCwd } from '@shared/conv';
 import { useStore } from '../store';
-import type { Item } from '../timeline';
-import { describeTool, diffStat, editDiff, relPath, todosOf, type DiffLine } from '../toolView';
+import type { Item, SubStep } from '../timeline';
+import { cleanAgentOutput } from '../timeline';
+import { SkillPlanCard } from './SkillPlan';
+import { describeTool, diffStat, editDiff, relPath, todosOf, type DiffLine, type PathBase } from '../toolView';
+import { FileChip } from './FileChip';
+import { AssignRow, ProfileApproval, ResultCard, TaskCard } from './Team';
 import { Icon } from './Icon';
 import { Markdown } from './Markdown';
 
@@ -81,8 +86,9 @@ function Todos({ item }: { item: ToolItem }) {
   );
 }
 
-function ToolRow({ item, projectPath }: { item: ToolItem; projectPath: string }) {
+function ToolRow({ item, projectPath }: { item: ToolItem; projectPath: PathBase }) {
   if (item.name === 'TodoWrite' && todosOf(item)) return <Todos item={item} />;
+  if (item.name === 'mcp__claudex__assign_task') return <AssignRow input={item.input} output={item.output} running={item.status === 'running'} />;
   const v = describeTool(item, projectPath);
   const running = item.status === 'running';
   const tags = item.status === 'denied' ? <span className="tag deny">已拒绝</span> : item.status === 'error' ? <span className="tag fail">出错</span> : null;
@@ -91,11 +97,12 @@ function ToolRow({ item, projectPath }: { item: ToolItem; projectPath: string })
   let body: ReactNode = null;
   if (v.body === 'diff') body = <div className="box"><DiffView lines={editDiff(item)} /></div>;
   else if (v.body === 'markdown') {
-    const text = item.name === 'ExitPlanMode' ? String(item.input.plan ?? '') : item.output ?? '';
+    const text = item.name === 'ExitPlanMode' ? String(item.input.plan ?? '') : item.name === 'Agent' || item.name === 'Task' ? cleanAgentOutput(item.output ?? '') : item.output ?? '';
     body = text ? <div className="box pad"><Markdown text={text} /></div> : null;
   } else if (v.body === 'json') body = <><pre className="out">{JSON.stringify(item.input, null, 2)}</pre>{item.output && <Output text={item.output} />}</>;
   else if (v.body === 'output' && item.output) body = <Output text={item.output} />;
   if (item.status === 'denied' && item.output && v.body !== 'output') body = <><>{body}</><Output text={item.output} /></>;
+  if (item.sub?.length) body = <><SubSteps steps={item.sub} projectPath={projectPath} />{body}</>;
   // 被拒绝的不能说“已运行”，用不带“正在”的动词：运行、编辑、读取……
   const verb = running ? v.running : item.status === 'denied' ? v.running.replace(/^正在/, '') : v.verb;
   return (
@@ -103,6 +110,27 @@ function ToolRow({ item, projectPath }: { item: ToolItem; projectPath: string })
       defaultOpen={v.body === 'diff' && item.status === 'done' && item.name !== 'Write'}>
       {body}
     </ActRow>
+  );
+}
+
+/** 子代理里面的每一步（展开子代理那一行时显示） */
+function SubSteps({ steps, projectPath }: { steps: SubStep[]; projectPath: PathBase }) {
+  return (
+    <div className="substeps" data-testid="substeps">
+      {steps.map(s => {
+        if (s.kind === 'text') return <div className="sub-text" key={s.id}>{s.text}</div>;
+        const v = describeTool({ kind: 'tool', id: s.id, name: s.name, input: s.input, status: s.status, startedAt: 0, subSteps: 0 }, projectPath);
+        return (
+          <div className="sub-step" key={s.id}>
+            <Icon name={v.icon} size={13} />
+            <span className="verb">{s.status === 'running' ? v.running : v.verb}</span>
+            {v.target && <span className="target">{v.target}</span>}
+            {s.status === 'error' && <span className="tag fail">出错</span>}
+            {s.status === 'running' && <i className="spin" />}
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
@@ -129,11 +157,14 @@ function toolTitle(r: PermissionRequest): string {
     case 'Write': return 'Claude 想写入文件';
     case 'WebFetch': return 'Claude 想读取网页';
     case 'WebSearch': return 'Claude 想搜索网页';
+    case 'mcp__claudex__hire_employee': return '招新员工';
+    case 'mcp__claudex__update_employee': return '修改员工档案';
+    case 'mcp__claudex__propose_skill_plan': return '推荐清单';
     default: return r.toolName.startsWith('mcp__') ? `Claude 想调用 ${r.toolName.split('__')[1]} 的工具` : `Claude 想使用 ${r.displayName ?? r.toolName}`;
   }
 }
 
-function RequestPreview({ r, projectPath }: { r: PermissionRequest; projectPath: string }) {
+function RequestPreview({ r, projectPath }: { r: PermissionRequest; projectPath: PathBase }) {
   const input = r.input;
   if (r.toolName === 'Bash' || r.toolName === 'PowerShell') {
     return <><div className="ap-cmd">{String(input.command ?? '')}</div>{input.description ? <div className="ap-meta">{String(input.description)}</div> : null}</>;
@@ -154,7 +185,7 @@ function RequestPreview({ r, projectPath }: { r: PermissionRequest; projectPath:
   return <pre className="out">{JSON.stringify(input, null, 2)}</pre>;
 }
 
-function GenericApproval({ convId, item, projectPath }: { convId: string; item: ApprovalItem; projectPath: string }) {
+function GenericApproval({ convId, item, projectPath }: { convId: string; item: ApprovalItem; projectPath: PathBase }) {
   const respond = useStore(s => s.respond);
   const r = item.request;
   const [denying, setDenying] = useState(false);
@@ -276,16 +307,18 @@ function ResolvedApproval({ item }: { item: ApprovalItem }) {
   );
 }
 
-function ApprovalView({ convId, item, projectPath }: { convId: string; item: ApprovalItem; projectPath: string }) {
+function ApprovalView({ convId, item, projectPath }: { convId: string; item: ApprovalItem; projectPath: PathBase }) {
   if (item.resolved) return <ResolvedApproval item={item} />;
   if (item.request.toolName === 'ExitPlanMode') return <PlanApproval convId={convId} item={item} />;
   if (item.request.toolName === 'AskUserQuestion') return <QuestionCard convId={convId} item={item} />;
+  if (item.request.toolName === 'mcp__claudex__hire_employee' || item.request.toolName === 'mcp__claudex__update_employee') return <ProfileApproval convId={convId} request={item.request} />;
+  if (item.request.toolName === 'mcp__claudex__propose_skill_plan') return <SkillPlanCard convId={convId} request={item.request} />;
   return <GenericApproval convId={convId} item={item} projectPath={projectPath} />;
 }
 
 // ---------------- 对话区 ----------------
 
-function ItemView({ item, convId, projectPath }: { item: Item; convId: string; projectPath: string }) {
+function ItemView({ item, convId, projectPath }: { item: Item; convId: string; projectPath: PathBase }) {
   switch (item.kind) {
     case 'user':
       return (
@@ -297,6 +330,7 @@ function ItemView({ item, convId, projectPath }: { item: Item; convId: string; p
                 {item.images > 0 && <span className="chip-mode"><Icon name="image" size={12} />{item.images} 张图片</span>}
               </div>
             )}
+            {item.files.length > 0 && <div className="bubble-files">{item.files.map(f => <FileChip key={f} path={f} />)}</div>}
             {item.text}
           </div>
         </div>
@@ -311,13 +345,21 @@ function ItemView({ item, convId, projectPath }: { item: Item; convId: string; p
       return <ApprovalView convId={convId} item={item} projectPath={projectPath} />;
     case 'notice':
       return (
-        <div className={`notice ${item.tone}`}>
-          <Icon name={item.tone === 'blocked' ? 'ban' : item.tone === 'error' ? 'alert' : 'info'} size={14} />
-          <div><div>{item.text}</div>{item.detail && <code className="notice-detail">{item.detail}</code>}</div>
+        <div className={`notice ${item.tone}`} data-testid={`notice-${item.tone}`}>
+          <Icon name={item.tone === 'blocked' ? 'ban' : item.tone === 'error' ? 'alert' : item.tone === 'ok' ? 'check' : 'info'} size={14} />
+          <div>
+            <div>{item.text}</div>
+            {item.detail && <code className="notice-detail">{item.detail}</code>}
+            {item.link && <button className="link sm" onClick={() => void window.claudex.openExternal(item.link!.url)}>{item.link.label}</button>}
+          </div>
         </div>
       );
     case 'turn-end':
       return item.durationMs > 0 ? <div className="turn-end">用时 {secs(item.durationMs)} 秒</div> : null;
+    case 'task':
+      return <TaskCard item={item} />;
+    case 'task-result':
+      return <ResultCard item={item} />;
   }
 }
 
@@ -329,6 +371,7 @@ export function Thread() {
   const ref = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const items = conv?.timeline.items ?? [];
+  const bases: string[] = conv ? [convCwd(conv.meta), ...(conv.meta.worktree ? [conv.meta.worktree.cwd] : [])] : [];
 
   // 用户停在底部时，新内容出来就自动滚到底；往上翻看时不打扰
   useLayoutEffect(() => {
@@ -353,7 +396,7 @@ export function Thread() {
             <div className="hero-s">直接在下面输入。读文件、改文件、跑命令都会显示在这里；需要你同意的操作会先问你。</div>
           </div>
         ) : (
-          items.map(it => <ItemView key={it.id} item={it} convId={conv.meta.id} projectPath={conv.meta.projectPath} />)
+          items.map(it => <ItemView key={it.id} item={it} convId={conv.meta.id} projectPath={bases} />)
         )}
         {waiting && lastIsUser && <div className="act"><div className="act-head static"><span className="verb shimmer">{conv.status === 'starting' ? '正在启动 Claude Code' : '思考中'}</span></div></div>}
       </div>

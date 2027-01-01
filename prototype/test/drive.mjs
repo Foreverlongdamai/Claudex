@@ -1,5 +1,5 @@
 // 原型回归测试：用无头 Chrome 依次点击各交互、检查状态并截图。
-// 用法：node prototype/test/drive.mjs "C:\Program Files\Google\Chrome\Application\chrome.exe" "file:///D:/claude_code_lm/prototype/index.html" <截图输出目录>
+// 用法：node prototype/test/drive.mjs "C:\Program Files\Google\Chrome\Application\chrome.exe" "file:///D:/Claudex/prototype/index.html" <截图输出目录>
 // 用 Chrome DevTools 协议驱动原型第 2 版：依次点击各交互，检查状态并截图
 import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';

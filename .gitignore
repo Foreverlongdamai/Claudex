@@ -10,8 +10,40 @@ out/
 
 # M0 验证脚本运行时生成的沙盒项目和截图
 spikes/m0/sandbox/
-spikes/m0/results/*.png
 
 # 端到端测试的临时项目、数据和截图
 tests/e2e/.tmp/
 tests/e2e/.out/
+# 验证脚本生成的样本和临时目录
+spikes/files/samples/
+spikes/files/proj/
+spikes/files/*.wav
+spikes/files/*.mp4
+# 用户自己建的快捷方式
+*.lnk
+
+# Local Claude/Claudex state and credentials
+.claude/
+.claudex/
+.claude.json
+.mcp.json
+.npmrc
+*.claudex-bak
+*.pem
+*.pfx
+*.p12
+*.key
+*.local.json
+.envrc
+*.bak
+*.credentials.json
+*.secret.json
+*.secrets.json
+claudex-state.json
+
+# Experiments, transcripts and Python tooling
+spikes/m0/results/
+spikes/team/proj/
+__pycache__/
+*.egg-info/
+.venv/
